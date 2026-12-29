@@ -752,6 +752,8 @@ Nothing else stops the pipeline mid-run.
 2. **Auto-generate PROJECT.md** if `.specs/project/PROJECT.md` does not exist
    (see [Project-Level Spec](#project-level-spec-auto-generation)).
 3. Load PROJECT.md into context — it informs SPECIFY and reduces clarification needs.
+   If `.specs/project/DESIGN.md` exists, load it before any phase that touches UI. Its tokens,
+   component rules, and reference screens are binding, including for worktree and evaluator agents.
 4. **Feature branch** — All work happens on a dedicated branch, never directly on main:
    - Derive slug: lowercase, hyphens only — e.g. `feat/user-auth`, `feat/live-agents`
    - If `state.json → branch` exists (resuming), check it out: `git checkout {branch}`
