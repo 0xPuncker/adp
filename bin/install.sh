@@ -25,11 +25,12 @@ DRY_RUN="${ADP_DRY_RUN:-0}"
 MIN_NODE_MAJOR=22
 
 # Resolve ref: explicit branch > latest release tag > fallback main
+# (`|| true`: under pipefail a failed API call, such as a rate limit, would exit silently)
 if [ -n "${ADP_BRANCH:-}" ]; then
   BRANCH="$ADP_BRANCH"
 else
   LATEST_TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
-    | grep '"tag_name"' | head -1 | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
+    | grep '"tag_name"' | head -1 | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/' || true)
   BRANCH="${LATEST_TAG:-main}"
 fi
 

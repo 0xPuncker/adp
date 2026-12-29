@@ -4,43 +4,56 @@
 # Install: Claude Code → Settings → Hooks → PreToolUse
 #
 # Receives tool input on stdin as JSON: { "tool_name": "...", "tool_input": {...} }
+#
+# Exit codes: 0 allows the call, 2 blocks it and shows stderr to Claude.
+# Any other code is a non-blocking error: the command would still run.
 
-set -euo pipefail
+set -uo pipefail
 
 input=$(cat)
-tool=$(echo "$input" | grep -o '"tool_name":"[^"]*"' | head -1 | cut -d'"' -f4)
-command_val=$(echo "$input" | grep -o '"command":"[^"]*"' | head -1 | cut -d'"' -f4)
 
-# Only inspect Bash tool calls
-if [[ "$tool" != "Bash" ]]; then
-  exit 0
-fi
-
-# Block: rm -rf targeting non-.adp paths
-if echo "$command_val" | grep -qE 'rm\s+-[^-]*r[^-]*f|rm\s+--force.*-r|rm\s+-rf'; then
-  # Allow removing .adp worktrees only
-  if ! echo "$command_val" | grep -qE '\.adp/worktrees'; then
-    echo "ADP PreToolUse: blocked rm -rf outside .adp/worktrees" >&2
-    exit 1
+# Print one field of the hook input. Needs a real JSON parser, because commands
+# often contain escaped quotes. Falls back to the raw input, which can only
+# over-block, never under-block.
+field() {
+  if command -v node >/dev/null 2>&1; then
+    printf '%s' "$input" | node -e '
+      const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const v = process.argv[1].split(".").reduce((o, k) => o?.[k], j);
+      process.stdout.write(String(v ?? ""));' "$1" 2>/dev/null && return
   fi
+  if command -v jq >/dev/null 2>&1; then
+    printf '%s' "$input" | jq -r ".$1 // \"\"" 2>/dev/null && return
+  fi
+  printf '%s' "$input"
+}
+
+tool=$(field tool_name)
+case "$tool" in
+  *Bash*) ;;
+  *) exit 0 ;;
+esac
+command_val=$(field tool_input.command)
+
+matches() { printf '%s\n' "$command_val" | grep -qE -- "$1"; }
+block() { echo "ADP PreToolUse: blocked $1" >&2; exit 2; }
+
+# rm with both recursive and force, except inside .adp/worktrees
+if matches '(^|[^[:alnum:]_-])rm[[:space:]]+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|(-r|-R|--recursive)[[:space:]]+(-f|--force)|(-f|--force)[[:space:]]+(-r|-R|--recursive))'; then
+  matches '\.adp/worktrees' || block "rm -rf outside .adp/worktrees"
 fi
 
-# Block: git reset --hard
-if echo "$command_val" | grep -qE 'git\s+reset\s+--hard'; then
-  echo "ADP PreToolUse: blocked git reset --hard (use git stash instead)" >&2
-  exit 1
-fi
+matches 'git[[:space:]]+reset[[:space:]]+([^;&|]*[[:space:]])?--hard' &&
+  block "git reset --hard (use git stash instead)"
 
-# Block: git push --force to main/master
-if echo "$command_val" | grep -qE 'git\s+push.*--force.*\b(main|master)\b|git\s+push.*\b(main|master)\b.*--force'; then
-  echo "ADP PreToolUse: blocked git push --force to main/master" >&2
-  exit 1
-fi
+matches 'git[[:space:]]+checkout[[:space:]]+([^;&|]*[[:space:]])?--([[:space:]]|$)' &&
+  block "git checkout -- (discards uncommitted edits)"
 
-# Block: direct push to main (not a feature branch)
-if echo "$command_val" | grep -qE 'git\s+push\s+(origin\s+)?main\b|git\s+push\s+(origin\s+)?master\b'; then
-  echo "ADP PreToolUse: blocked direct push to main — use a feature branch" >&2
-  exit 1
-fi
+matches 'git[[:space:]]+clean[[:space:]]+([^;&|]*[[:space:]])?(-[a-zA-Z]*f|--force)' &&
+  block "git clean -f (deletes untracked files)"
+
+# Any push that names main/master, forced or not
+matches 'git[[:space:]]+push[[:space:]]([^;&|]*[[:space:]:+])?(main|master)([[:space:];&|]|$)' &&
+  block "direct push to main — use a feature branch"
 
 exit 0
