@@ -69,3 +69,12 @@ color scores and surface sprint correlation.
 3. User says `adp run <feature>` → Claude Code follows SKILL.md to execute the pipeline
 4. At each sensor gate, Claude Code uses HarnessEngine to run lint/typecheck/test
 5. State persists via StateManager so sessions can resume
+
+## Commits and pull requests
+
+- The repo's owner is the only author. Never add a `Co-Authored-By`, `Claude-Session` or "Generated with/by Claude Code" line to a commit, pull request or comment.
+- In a cloud thread, git starts out as Claude. Before the first commit, set the owner as author:
+  ```bash
+  git config user.name "$(gh api repos/{owner}/{repo} --jq .owner.login)"
+  git config user.email "$(gh api repos/{owner}/{repo} --jq '.owner|"\(.id)+\(.login)@users.noreply.github.com"')"
+  ```
